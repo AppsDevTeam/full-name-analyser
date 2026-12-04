@@ -357,6 +357,134 @@ class FullNameAnalyserTest extends Unit
 				'expected' => new Result(null, 'Petra', 'Novák', null, FullNameAnalyser::GENDER_FEMALE, 'Petro'),
 			],
 
+			'unambiguous first name beats last name' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Petr Hrubá',
+				'gender' => null,
+				'expected' => new Result(null, 'Petr', 'Hrubá', null, FullNameAnalyser::GENDER_MALE, 'Petře'),
+			],
+
+			'neutral name with female last name' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Michal Nováková',
+				'gender' => null,
+				'expected' => new Result(null, 'Michal', 'Nováková', null, FullNameAnalyser::GENDER_FEMALE, 'Michal'),
+			],
+
+			'neutral name with female last name in upper case' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Nikola NOVÁKOVÁ',
+				'gender' => null,
+				'expected' => new Result(null, 'Nikola', 'NOVÁKOVÁ', null, FullNameAnalyser::GENDER_FEMALE, 'Nikolo'),
+			],
+
+			'neutral name mostly female' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Andrea Novák',
+				'gender' => null,
+				'expected' => new Result(null, 'Andrea', 'Novák', null, FullNameAnalyser::GENDER_FEMALE, 'Andreo'),
+			],
+
+			'neutral name mostly male' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Jan Novák',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan', 'Novák', null, FullNameAnalyser::GENDER_MALE, 'Jane'),
+			],
+
+			'title after without comma' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,
+				'fullName' => 'Jan Novák Ph.D.',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan', 'Novák', 'Ph.D.', FullNameAnalyser::GENDER_MALE, 'doktore'),
+			],
+
+			'junior' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,
+				'fullName' => 'Jan Novák ml.',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan', 'Novák', 'ml.', FullNameAnalyser::GENDER_MALE, 'Nováku'),
+			],
+
+			'title after without dot and more titles after comma' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,
+				'fullName' => 'Jan Novák MBA, Ph.D., LL.M.',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan', 'Novák', 'MBA, Ph.D., LL.M.', FullNameAnalyser::GENDER_MALE, 'doktore'),
+			],
+
+			'highest title is not first' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,
+				'fullName' => 'Ing. MUDr. Jana Nováková',
+				'gender' => null,
+				'expected' => new Result('Ing. MUDr.', 'Jana', 'Nováková', null, FullNameAnalyser::GENDER_FEMALE, 'doktorko'),
+			],
+
+			'lower case title' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,
+				'fullName' => 'jan novák ph.d.',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan', 'Novák', 'Ph.d.', FullNameAnalyser::GENDER_MALE, 'doktore'),
+			],
+
+			'middle initial' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Jan K. Novák',
+				'gender' => null,
+				'expected' => new Result(null, 'Jan K.', 'Novák', null, FullNameAnalyser::GENDER_MALE, 'Jane K.'),
+			],
+
+			'company' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Jan Novák s.r.o.',
+				'gender' => null,
+				'expected' => null,
+			],
+
+			'company after comma' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Novák, a. s.',
+				'gender' => null,
+				'expected' => null,
+			],
+
+			'first name without diacritics and last name with diacritics' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Jiri Dvořák',
+				'gender' => null,
+				'expected' => new Result(null, 'Jiri', 'Dvořák', null, FullNameAnalyser::GENDER_MALE, 'Jiri'),
+			],
+
+			'hyphenated first name' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Anna-Marie Dvořák',
+				'gender' => null,
+				'expected' => new Result(null, 'Anna-Marie', 'Dvořák', null, FullNameAnalyser::GENDER_FEMALE, 'Anna-Marie'),
+			],
+
+			'hyphenated last name' => [
+				'language' => 'cs',
+				'form' => FullNameAnalyser::VOCATIVE_FORM_INFORMAL,
+				'fullName' => 'Jana Nováková-Dvořáková',
+				'gender' => null,
+				'expected' => new Result(null, 'Jana', 'Nováková-Dvořáková', null, FullNameAnalyser::GENDER_FEMALE, 'Jano'),
+			],
+
 			'name without diacritics' => [
 				'language' => 'cs',
 				'form' => FullNameAnalyser::VOCATIVE_FORM_FORMAL,

@@ -16,6 +16,11 @@ init:
 	bin/composer install
 	$(CODECEPT) build
 
+# přegeneruje databázi křestních jmen
+# ------------------------------------------------------------------------------
+assets:
+	bin/php scripts/generate_assets.php
+
 # spustí unit testy
 # ------------------------------------------------------------------------------
 test:

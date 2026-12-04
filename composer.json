@@ -9,9 +9,9 @@
         }
     ],
     "description": "An analyser for obtaining first name, last name, titles before and after name, gender and vocative from a full name.",
-    "license": "MIT",
+    "license": "MIT AND GFDL-1.2-or-later",
     "require": {
-        "php": ">=7.4",
+        "php": ">=8.4",
         "ext-intl": "*",
         "adt/utils": "^2.0",
         "granam/czech-vocative": "^2.2"

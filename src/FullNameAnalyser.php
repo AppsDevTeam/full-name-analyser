@@ -18,12 +18,15 @@ final class FullNameAnalyser
 	const VOCATIVE_FORM_INFORMAL = 0;
 	const VOCATIVE_FORM_FORMAL = 1;
 
-	const DB_MALE = __DIR__ . '/assets/male_first_name.php';
-	const DB_MALE_ASCII = __DIR__ . '/assets/male_first_name_ascii.php';
-	const DB_FEMALE = __DIR__ . '/assets/female_first_name.php';
-	const DB_FEMALE_ASCII = __DIR__ . '/assets/female_first_name_ascii.php';
+	const TITLES_AFTER_WITHOUT_DOT = ['MBA', 'BBA', 'DBA', 'MPA', 'MPH', 'MSc', 'BSc', 'MA', 'BA', 'LLM', 'LLB', 'PhD'];
+
+	const LEGAL_FORM_PATTERN = '/(^|[\s,])(s\.\s?r\.\s?o\.|spol\.|a\.\s?s\.|k\.\s?s\.|v\.\s?o\.\s?s\.|z\.\s?s\.|z\.\s?ú\.|o\.\s?p\.\s?s\.|s\.\s?p\.|družstvo|ltd\.?|gmbh|inc\.?)($|[\s,])/iu';
+
+	const DB = __DIR__ . '/assets/first_name.php';
+	const DB_ASCII = __DIR__ . '/assets/first_name_ascii.php';
 
 	private static Transliterator $transliterator;
+	private static array $dbs = [];
 
 	private string $language;
 	private int $vocativeForm;
@@ -57,6 +60,11 @@ final class FullNameAnalyser
 	 */
 	public function analyse(string $fullName, ?string $gender = null): ?Result
 	{
+		// před validací, která odmítá jednopísmenná slova ("spol. s r.o.", "a. s.")
+		if (preg_match(self::LEGAL_FORM_PATTERN, $fullName)) {
+			return null;
+		}
+
 		if (!Strings::validateFullName($fullName)) {
 			throw new InvalidFullNameException('Parameter "$fullName" does not seem to be a valid full name.');
 		}
@@ -74,23 +82,24 @@ final class FullNameAnalyser
 	 */
 	private function doAnalyse(string $fullName, ?string $gender, bool $strict): ?Result
 	{
-		// titul za
-		$parts = explode(',', $fullName);
-		$titlesAfter = [];
-		if (isset($parts[1])) {
-			$titlesAfter = explode(" ", trim($parts[1]));
-		}
+		$parts = explode(',', $fullName, 2);
+		$titleAfterComma = trim($parts[1] ?? '');
+		$parts = preg_split('/\s+/', trim($parts[0]), -1, PREG_SPLIT_NO_EMPTY);
 
-		// titul pred
-		$parts = explode(' ', $parts[0]);
 		$titlesBefore = [];
 		$firstNames = [];
 		$lastNames = [];
-		foreach ($parts as $_part) {
-			if (strstr($_part, '.') !== false) {
-				$titlesBefore[] = array_shift($parts);
-			}
+		while ($parts && strpos($parts[0], '.') !== false) {
+			$titlesBefore[] = array_shift($parts);
 		}
+
+		// tituly za jménem bez čárky ("Jan Novák Ph.D.") a "ml."/"st."
+		$titlesAfter = [];
+		while (count($parts) > 1 && $this->isTitleAfter(end($parts))) {
+			array_unshift($titlesAfter, array_pop($parts));
+		}
+		$titleAfter = implode(', ', array_filter([implode(' ', $titlesAfter), $titleAfterComma]));
+		$titlesAfter = array_merge($titlesAfter, preg_split('/[\s,]+/', $titleAfterComma, -1, PREG_SPLIT_NO_EMPTY));
 
 		// pokud je po odstraneni titulu jen jedno slovo, s nejvetsi pravdepodobnosti je to prijmeni
 		if ($titlesBefore && count($parts) === 1) {
@@ -103,7 +112,11 @@ final class FullNameAnalyser
 			// nebyl zadan titul nebo zbyva vice nez jedno slovo
 			foreach ($parts as $_part) {
 				if (
-					$this->isFirstName($_part, $strict) // jedná se o křestní jméno
+					(
+						$this->isFirstName($_part, $strict) // jedná se o křestní jméno
+						||
+						$firstNames && !$lastNames && $this->isInitial($_part) // iniciála prostředního jména ("Jan K. Novák")
+					)
 					&&
 					(count($parts) !== 1 || $lastNames) // nezbývá poslední slovo nebo již bylo přiřazeno příjmení
 				) {
@@ -130,7 +143,7 @@ final class FullNameAnalyser
 			if ($this->language === 'cs') {
 				if ($this->vocativeForm === self::VOCATIVE_FORM_INFORMAL && $firstNames) {
 					foreach ($firstNames as $_firstName) {
-						$vocative[] = $this->getVocative($_firstName, $gender, false);
+						$vocative[] = $this->isInitial($_firstName) ? $_firstName : $this->getVocative($_firstName, $gender, false);
 					}
 				} elseif ($this->vocativeForm === self::VOCATIVE_FORM_FORMAL)  {
 					foreach ($lastNames as $_lastName) {
@@ -154,7 +167,7 @@ final class FullNameAnalyser
 			implode(' ', $titlesBefore),
 			implode(' ', $firstNames),
 			implode(' ', $lastNames),
-			implode(' ', $titlesAfter),
+			$titleAfter,
 			$gender,
 			implode(' ', $vocative)
 		);
@@ -165,12 +178,22 @@ final class FullNameAnalyser
 	 */
 	private function isFirstName(string $name, bool $strict): bool
 	{
-		return $this->isInDb($name, $strict);
+		return $this->getFromDb($name, $strict) !== null;
 	}
 
-	private function getGender(?string $firstName, string $lastName, $strict): ?string
+	private function getGender(?string $firstName, string $lastName, bool $strict): string
 	{
+		$firstNameGender = $firstName ? $this->getFromDb($firstName, $strict) : null;
+
+		// jednoznačně mužské/ženské jméno podle seznamu MV
+		if ($firstNameGender === 'm') {
+			return self::GENDER_MALE;
+		} elseif ($firstNameGender === 'f') {
+			return self::GENDER_FEMALE;
+		}
+
 		// končí-li příjmení na "á" nebo "ova", s největší pravděpodobností to bude žena
+		$lastName = mb_strtolower($lastName);
 		if (
 			$this->endsWith($lastName, 'á')
 			||
@@ -179,41 +202,45 @@ final class FullNameAnalyser
 			return self::GENDER_FEMALE;
 		}
 
-		// pokud není vyplněno křestní jméno a příjmení nekončí na "ová" nebo "ova", považujeme za muže
-		if (!$firstName) {
-			return self::GENDER_MALE;
-		}
-
-		if ($this->isInDb($firstName, $strict, true)) {
-			return self::GENDER_MALE;
-		} else {
+		// převažující pohlaví rodově neutrálního jména
+		if ($firstNameGender === 'nf') {
 			return self::GENDER_FEMALE;
 		}
+
+		return self::GENDER_MALE;
+	}
+
+	private function isInitial(string $word): bool
+	{
+		return (bool) preg_match('/^\p{Lu}\.$/u', $word);
+	}
+
+	private function isTitleAfter(string $word): bool
+	{
+		return strpos($word, '.') !== false || in_array($word, self::TITLES_AFTER_WITHOUT_DOT, true);
 	}
 
 	private function getVocativeByTitle(array $titlesBefore, array $titlesAfter, string $gender): ?string
 	{
-		if ($titlesBefore && $titlesBefore[0] === 'prof.') {
+		$titles = array_map('mb_strtolower', array_merge($titlesBefore, $titlesAfter));
+
+		if (in_array('prof.', $titles, true)) {
 			return $this->language === 'cs'
 				? ($gender === self::GENDER_MALE ? 'profesore' : 'profesorko')
 				: ($gender === self::GENDER_MALE ? 'profesor' : 'profesorka');
-		} elseif ($titlesBefore && $titlesBefore[0] === 'doc.') {
+		} elseif (in_array('doc.', $titles, true)) {
 			return $this->language === 'cs'
 				? ($gender === self::GENDER_MALE ? 'docente' : 'docentko')
 				: ($gender === self::GENDER_MALE ? 'docent' : 'docentka');
-		} elseif (
-			$titlesBefore && in_array($titlesBefore[0], ['Dr.', 'MUDr.', 'MDDr.', 'MVDr.', 'JUDr.', 'RNDr.', 'PharmDr.', 'PhDr.', 'ThDr.', 'ThLic.'])
-			||
-			$titlesAfter && in_array($titlesAfter[0], ['Ph.D.', 'DrSc.', 'Th.D.', 'DSc.'])
-		) {
+		} elseif (array_intersect($titles, ['dr.', 'mudr.', 'mddr.', 'mvdr.', 'judr.', 'rndr.', 'pharmdr.', 'phdr.', 'thdr.', 'thlic.', 'ph.d.', 'phd', 'csc.', 'drsc.', 'th.d.', 'dsc.'])) {
 			return $this->language === 'cs'
 				? ($gender === self::GENDER_MALE ? 'doktore' : 'doktorko')
 				: ($gender === self::GENDER_MALE ? 'doktor' : 'doktorka');
-		} elseif ($titlesBefore && $titlesBefore[0] === 'Ing.') {
+		} elseif (in_array('ing.', $titles, true)) {
 			return $this->language === 'cs'
 				? ($gender === self::GENDER_MALE ? 'inženýre' : 'inženýrko')
 				: ($gender === self::GENDER_MALE ? 'inžinier' : 'inžinierka');
-		} elseif ($titlesBefore && $titlesBefore[0] === 'Mgr.') {
+		} elseif (in_array('mgr.', $titles, true)) {
 			return $this->language === 'cs'
 				? ($gender === self::GENDER_MALE ? 'magistře' : 'magistro')
 				: ($gender === self::GENDER_MALE ? 'magister' : 'magisterka');
@@ -230,27 +257,40 @@ final class FullNameAnalyser
 		return (new CzechName())->vocative($name, $gender ? $gender === self::GENDER_FEMALE: null, $isLastName);
 	}
 
-	private function isInDb(string $name, bool $strict, bool $onlyMale = false): bool
+	/**
+	 * Vrací "m"/"f" pro jednoznačně mužské/ženské jméno, "n", "nm", "nf" pro rodově neutrální jméno
+	 * (případně s převažujícím pohlavím) a null, pokud se nejedná o křestní jméno.
+	 */
+	private function getFromDb(string $name, bool $strict): ?string
 	{
 		$name = mb_strtolower($name);
-		if ($strict) {
-			$dbs = [self::GENDER_MALE => self::DB_MALE, self::GENDER_FEMALE => self::DB_FEMALE];
-		} else {
-			$dbs = [self::GENDER_MALE => self::DB_MALE_ASCII, self::GENDER_FEMALE => self::DB_FEMALE_ASCII];
-		}
 
-		if ($onlyMale) {
-			unset ($dbs[self::GENDER_FEMALE]);
-		}
+		// jméno bez diakritiky nebo s překlepem v ní u příjmení s diakritikou ("Jiri Dvořák", "Jiři Dvořák")
+		$gender = ($strict ? $this->loadDb(self::DB)[$name] ?? null : null)
+			?? $this->loadDb(self::DB_ASCII)[self::$transliterator->transliterate($name)]
+			?? null;
 
-		foreach ($dbs as $_db) {
-			$loadDb = require $_db;
-			if (isset($loadDb[$name])) {
-				return true;
+		// "Anna-Marie", "Jean-Pierre"
+		if ($gender === null && strpos($name, '-') !== false) {
+			$parts = explode('-', $name);
+			foreach ($parts as $_part) {
+				if ($this->getFromDb($_part, $strict) === null) {
+					return null;
+				}
 			}
+			$gender = $this->getFromDb($parts[0], $strict);
 		}
 
-		return false;
+		return $gender;
+	}
+
+	private function loadDb(string $db): array
+	{
+		if (!isset(self::$dbs[$db])) {
+			self::$dbs[$db] = require $db;
+		}
+
+		return self::$dbs[$db];
 	}
 
 	private function endsWith(string $haystack, string $needle): bool
